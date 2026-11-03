@@ -107,8 +107,6 @@ components:
     rounded: "{rounded.control}"
     padding: "10px 12px"
   revision-label:
-    backgroundColor: "{colors.accent-soft}"
-    textColor: "{colors.accent-text}"
     rounded: "{rounded.badge}"
     padding: "4px 8px"
 ---
@@ -136,7 +134,7 @@ Blue is the single action accent. Neutral surfaces and dividers provide structur
 
 ### Primary
 - **Quiet Blue** (`accent`): primary actions. Use `accent-hover` for their hover state.
-- **Blue Tint** (`accent-soft`): selected navigation, the daily interview surface, and revision labels.
+- **Blue Tint** (`accent-soft`): selected navigation and the daily interview surface.
 - **Readable Blue** (`accent-text`): links and text on the blue tint.
 
 ### Neutral
@@ -150,7 +148,7 @@ Blue is the single action accent. Neutral surfaces and dividers provide structur
 ### Semantic states
 Completion uses `success` for the practice-row inset marker and completion text. Difficulty and solved labels retain their existing green, yellow, red, and emerald semantic utilities; they do not become additional brand accents. Timer warnings remain yellow at 15 minutes and red at 5 minutes or expiry, with explanatory text.
 
-**The Revision Label Rule.** Every revision-count label uses the same blue tint and readable blue text; communicate its count in words.
+**The Revision Label Rule.** Revision counts have distinct matching text and pill colors: sky for once, teal for twice, violet for 3 times, and amber for 4+ times. Use soft 100-level fills with 800-level text in light mode, and deep 950-level fills with 200-level text in dark mode. Keep the count in words so color is a supporting cue.
 
 ## Typography
 
@@ -193,7 +191,7 @@ Panels have gently curved corners using the panel radius; fields, navigation ite
 Primary buttons use the blue action fill, white text, and a darker hover fill. Shared default buttons are 40px tall; small buttons are 36px and large buttons are 44px. Outline buttons use a transparent background and the control-outline border; ghost buttons rely on hover tint. Disabled buttons reduce opacity to 50%. Preserve visible focus and color-state transitions. Catalog actions on narrow screens and session-ending buttons have a minimum height of 44px.
 
 ### Labels and counters
-Revision labels use the same blue treatment for Revised once, Revised twice, Revised 3 times, and Revised 4+ times. Unsolved and solved retain neutral and semantic completion treatments. Counters remain text; badges always name the state.
+Revision labels use sky for Revised once, teal for Revised twice, violet for Revised 3 times, and amber for Revised 4+ times. Unsolved and solved retain neutral and semantic completion treatments. Counters remain text; badges always name the state.
 
 ### Cards and containers
 Use the surface background, panel radius, and divider border. Padding follows the layout context. Completed practice rows show a success-colored inset marker and retain explicit completion text.
@@ -221,6 +219,6 @@ Custom setup uses a Random / Pick questions radio control with Random selected i
 ### Don't:
 - **Don't** reintroduce note fields or note-save actions.
 - **Don't** invent activity, streaks, attempted status, or decorative progress charts.
-- **Don't** use different colors to rank revision-count labels; their text communicates the count.
+- **Don't** rely on color alone for revision counts; retain their explicit text labels.
 - **Don't** make session-ending controls more prominent than question work.
 - **Don't** add decorative shadows, marketing heroes, or decorative motion.
