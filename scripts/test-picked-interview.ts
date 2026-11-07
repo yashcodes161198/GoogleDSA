@@ -69,4 +69,26 @@ for (const status of ["completed", "abandoned", "active"] as const) {
   assert.throws(() => store.updateInterviewProblem("another-user", sessionId, ids[0], true), /Session not found/);
   assert.throws(() => store.updateInterviewProblem(userId, sessionId, "missing-question", true), /Problem not in session/);
 }
-console.log("Picked interview validation, ordering, and completion after session end passed");
+const progress = () => store.getProblemsWithProgress(userId).find(p => p.id === ids[0])!.user_problem!;
+const solvedAt = progress().solved_at;
+assert.equal(progress().status, "solved");
+assert.equal(progress().revision_count, 0, "first solve and rechecking the same interview are not revisions");
+assert.equal(store.leaderboardEvents.filter(e => e.problem_id === ids[0]).length, 1);
+for (const expectedRevision of [1, 2]) {
+  const nextSession = store.createInterviewSession(userId, [ids[0]], true, 45);
+  assert.equal(store.getInterviewSession(userId, nextSession)!.problems[0].completed, false);
+  store.updateInterviewProblem(userId, nextSession, ids[0], false);
+  assert.equal(progress().revision_count, expectedRevision - 1, "unchecking awards no progress");
+  store.updateInterviewProblem(userId, nextSession, ids[0], true);
+  assert.equal(progress().revision_count, expectedRevision);
+  assert.equal(progress().daily_revision_count, expectedRevision);
+  assert.ok(progress().last_revised_at);
+  assert.equal(progress().solved_at, solvedAt, "a revision preserves the original solve date");
+  for (const checked of [true, false, true]) store.updateInterviewProblem(userId, nextSession, ids[0], checked);
+  for (const row of store.endInterviewSession(userId, nextSession, "completed")) {
+    store.syncSolvedFromInterview(userId, row.problem_id);
+  }
+  assert.equal(progress().revision_count, expectedRevision, "rechecks and session end do not add revisions");
+  assert.equal(store.leaderboardEvents.filter(e => e.problem_id === ids[0]).length, expectedRevision + 1);
+}
+console.log("Picked interviews: ordering, completion after session end, solve -> revision 1 -> revision 2, and single credit per session passed");

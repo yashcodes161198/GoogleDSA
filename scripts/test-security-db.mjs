@@ -53,6 +53,21 @@ try {
       await db.query("DELETE FROM interview_sessions WHERE id=$1",[session]);
       await db.exec("DELETE FROM problems WHERE slug LIKE 'legacy-%'");
     }
+    if (name.startsWith("028_")) {
+      await db.query("INSERT INTO problems(slug,title,difficulty,link) VALUES ('legacy-completion','Legacy completion','MEDIUM','https://leetcode.com/problems/fixture/')");
+      await db.query("INSERT INTO interview_sessions(id,user_id,status,ends_at) VALUES ($1,$2,'completed',now())", [session,owner]);
+      await db.query("INSERT INTO interview_session_problems(session_id,problem_id,position,completed) SELECT $1,id,1,true FROM problems WHERE slug='legacy-completion'", [session]);
+    }
+    if (name.startsWith("030_")) {
+      assert.equal((await db.query("SELECT progress_recorded FROM interview_session_problems WHERE session_id=$1", [session])).rows[0].progress_recorded, true);
+      assert.equal((await db.query("SELECT count(*)::int AS n FROM leaderboard_events")).rows[0].n, 0, "migration preserves legacy completions without awarding revisions");
+      await asUser(owner);
+      await db.query("SELECT set_interview_problem_completed($1,(SELECT id FROM problems WHERE slug='legacy-completion'),true)", [session]);
+      assert.equal((await db.query("SELECT count(*)::int AS n FROM leaderboard_events")).rows[0].n, 0, "rechecking legacy completions does not award new credit");
+      await db.exec("RESET ROLE");
+      await db.query("DELETE FROM interview_sessions WHERE id=$1", [session]);
+      await db.exec("DELETE FROM problems WHERE slug='legacy-completion'");
+    }
   }
   await db.query("INSERT INTO problems(id,slug,title,difficulty,link) VALUES ($1,'hard','Hard','HARD','https://leetcode.com/problems/fixture/'),($2,'medium','Medium','MEDIUM','https://leetcode.com/problems/fixture/')", [problem, second]);
   for (const url of ["https://evil.invalid/leetcode.com/problems/fixture/", "https://leetcode.com@evil.invalid/problems/x/", "https://leetcode.com/problems/x/?redirect=evil", "http://leetcode.com/problems/x/"]) {
@@ -143,7 +158,40 @@ try {
     await assert.rejects(db.query("SELECT set_interview_problem_completed($1,$2,true)", [session,problem]), /Problem not in session/);
   }
   assert.equal((await db.query("SELECT count(*)::int AS n FROM leaderboard_events")).rows[0].n,awardsBefore,"rechecking ended interviews cannot duplicate solve credit");
+  const solvedAt = (await db.query("SELECT solved_at FROM user_problems WHERE problem_id=$1", [second])).rows[0].solved_at;
+  const readProgress = async () => (await db.query("SELECT status,revision_count,daily_revision_count,last_revised_at,solved_at FROM user_problems WHERE problem_id=$1", [second])).rows[0];
+  assert.equal((await readProgress()).revision_count, 0, "a new solve is not also a revision");
+  for (const revision of [1, 2]) {
+    const nextSession = (await db.query("SELECT start_interview_session($1::uuid[],45,true,'picked',$2) AS id", [[second],randomUUID()])).rows[0].id;
+    await db.query("SELECT set_interview_problem_completed($1,$2,false)", [nextSession,second]);
+    assert.equal((await readProgress()).revision_count, revision - 1);
+    if (revision === 1) {
+      await db.exec("RESET ROLE; CREATE TRIGGER reject_test_award BEFORE INSERT ON leaderboard_events FOR EACH ROW EXECUTE FUNCTION reject_test_award()");
+      await asUser(owner);
+      await assert.rejects(db.query("SELECT set_interview_problem_completed($1,$2,true)", [nextSession,second]), /injected award failure/);
+      assert.equal((await readProgress()).revision_count, 0, "failed revision rolls back progress");
+      assert.deepEqual((await db.query("SELECT completed,progress_recorded FROM interview_session_problems WHERE session_id=$1", [nextSession])).rows[0],
+        {completed:false,progress_recorded:false}, "failed revision remains retryable");
+      await db.exec("RESET ROLE; DROP TRIGGER reject_test_award ON leaderboard_events");
+      await asUser(owner);
+    }
+    await db.query("SELECT set_interview_problem_completed($1,$2,true)", [nextSession,second]);
+    const progress = await readProgress();
+    assert.equal(progress.status, "solved");
+    assert.equal(progress.revision_count, revision, "each new interview advances the revision count");
+    assert.equal(progress.daily_revision_count, revision);
+    assert.ok(progress.last_revised_at);
+    assert.deepEqual(progress.solved_at, solvedAt, "revisions preserve the original solve date");
+    for (const completed of [true, false, true]) await db.query("SELECT set_interview_problem_completed($1,$2,$3)", [nextSession,second,completed]);
+    await db.query("SELECT finish_interview_session($1,'completed')", [nextSession]);
+    await db.query("SELECT finish_interview_session($1,'completed')", [nextSession]);
+    assert.equal((await readProgress()).revision_count, revision, "rechecks and finishing do not duplicate revisions");
+    assert.equal((await db.query("SELECT count(*)::int AS n FROM leaderboard_events WHERE problem_id=$1 AND event_type='revision'", [second])).rows[0].n, revision);
+  }
   await db.exec("RESET ROLE");
+  const beforeMigrationRerun = await readProgress();
+  await db.exec(await readFile("supabase/migrations/030_interview_revision_progress.sql", "utf8"));
+  assert.deepEqual(await readProgress(), beforeMigrationRerun, "migration reruns do not award progress");
   await db.query("INSERT INTO problems(slug,title,difficulty,link) SELECT 'fixture-'||n,'Fixture '||n,'MEDIUM','https://leetcode.com/problems/fixture/' FROM generate_series(1,25) n");
   const ids = (await db.query("SELECT id FROM problems ORDER BY slug DESC")).rows.map(r=>r.id);
   await asUser(owner);

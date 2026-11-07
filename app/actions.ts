@@ -352,8 +352,6 @@ export async function updateInterviewProblem(
     });
     if (error) throw error;
   }
-  if (isLocalMode() && completed) getMemoryStore().syncSolvedFromInterview(getLocalUserId(), problemId);
-
   revalidatePath(`/interview/${sessionId}`);
   if (completed) {
     revalidatePath("/settings");

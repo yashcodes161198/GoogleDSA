@@ -258,7 +258,8 @@ function InterviewSessionContent({
         )}
         <p className="text-xs leading-relaxed text-muted">
           {completedCount} of {optimisticProblems.length} completed. Completed
-          questions are also marked solved in your problem library.
+          questions count as a solve or, if already solved, one revision per
+          interview in your problem library. Unchecking does not undo progress.
         </p>
       </aside>
       <div className="surface practice-row-list min-w-0">

@@ -47,6 +47,7 @@ function userProblemKey(userId: string, problemId: string) {
 
 class MemoryStore {
   private revisionSessions = new Map<string, RevisionSession>();
+  private interviewProgressRecorded = new Set<string>();
 
   getRevisionSession(userId: string, expectedVersion: number | null = null) {
     this.revisionSessions ??= new Map();
@@ -341,6 +342,15 @@ class MemoryStore {
     );
     if (!row) throw new Error("Problem not in session");
 
+    this.interviewProgressRecorded ??= new Set(this.interviewSessionProblems
+      .filter(sp => sp.completed).map(sp => `${sp.session_id}:${sp.problem_id}`));
+    const progressKey = `${sessionId}:${problemId}`;
+    if (completed && !this.interviewProgressRecorded.has(progressKey)) {
+      const existing = this.userProblems.get(userProblemKey(userId, problemId));
+      if (existing?.status === "solved") this.markRevised(userId, problemId);
+      else this.syncSolvedFromInterview(userId, problemId);
+      this.interviewProgressRecorded.add(progressKey);
+    }
     row.completed = completed;
   }
 
