@@ -18,13 +18,20 @@ export function updateRevisionSession(
   expectedVersion: number | null = null,
   now = new Date(),
 ): RevisionSession {
-  if (current && (expectedVersion === null || expectedVersion !== current.version)) return current;
-  const ids = current?.entries.map(entry => entry.id) ?? [];
+  const savedQueue = materializeRevisionQueue(current?.entries.map(entry => entry.id) ?? [], library);
+  const revisedIds = current ? revisedSessionIds(current, savedQueue) : new Set<string>();
+  const eligibleQueue = savedQueue.filter(problem => problem.status === "solved" || revisedIds.has(problem.id));
+  const ids = eligibleQueue.map(problem => problem.id);
+  const availableIds = new Set(ids);
+  const entries = current?.entries.filter(entry => availableIds.has(entry.id)) ?? [];
+  if (current && (expectedVersion === null || expectedVersion !== current.version)) {
+    return entries.length === current.entries.length ? current : { version: current.version + 1, entries };
+  }
   const candidates = selectRevisionQueue(library, { limit: 10, excludeIds: ids, now });
   const queue = current
-    ? resetRevisionQueue(materializeRevisionQueue(ids, library), revisedSessionIds(current, library), candidates, 10)
+    ? resetRevisionQueue(eligibleQueue, revisedIds, candidates, 10)
     : candidates;
-  const baselines = new Map(current?.entries.map(entry => [entry.id, entry.revisionCount]));
+  const baselines = new Map(entries.map(entry => [entry.id, entry.revisionCount]));
   return {
     version: (current?.version ?? 0) + 1,
     entries: queue.map(p => ({ id: p.id, revisionCount: baselines.get(p.id) ?? p.user_problem?.revision_count ?? 0 })),

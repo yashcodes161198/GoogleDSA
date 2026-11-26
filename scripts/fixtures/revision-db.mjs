@@ -3,6 +3,7 @@ import { PGlite } from "@electric-sql/pglite";
 
 export const revisionUser = "00000000-0000-0000-0000-000000000001";
 export const otherRevisionUser = "00000000-0000-0000-0000-000000000002";
+export const revisionRepairMigration = "supabase/migrations/20261126132300_prune_unavailable_revision_entries.sql";
 export async function createRevisionDb() {
   const db = new PGlite();
   await db.exec(`CREATE ROLE authenticated NOLOGIN; CREATE ROLE anon NOLOGIN; CREATE ROLE service_role NOLOGIN;
@@ -16,6 +17,7 @@ export async function createRevisionDb() {
     const number = Number(n.slice(0, 3));
     return n.endsWith(".sql") && (number <= 17 || number === 20 || number === 27);
   }).sort()) await db.exec(await readFile(`supabase/migrations/${name}`, "utf8"));
+  await db.exec(await readFile(revisionRepairMigration, "utf8"));
   await db.exec(`INSERT INTO problems(id,slug,title,difficulty,link)
     SELECT md5('revision-'||n)::uuid, 'revision-'||n, 'Revision question '||n, 'MEDIUM',
       'https://leetcode.com/problems/revision-'||n||'/' FROM generate_series(1,20) n;

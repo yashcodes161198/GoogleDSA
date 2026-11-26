@@ -180,6 +180,17 @@ const replacedSession = updateRevisionSession(session, afterMark, session.versio
 assert(!replacedSession.entries.some(entry => entry.id === "slot-05") && replacedSession.entries.some(entry => entry.id === "slot-11"), "explicit replacement saves the new list");
 assert(updateRevisionSession(replacedSession, afterMark, session.version, now) === replacedSession, "stale replacement leaves the new list intact");
 assert(revisedSessionIds(session, selected).size === 0, "a failed optimistic revision rolls back completion");
+const afterStatusChange = afterMark.map(p => p.id === "slot-04" || p.id === "slot-05"
+  ? { ...p, status: "unsolved" as const }
+  : p).filter(p => p.id !== "slot-06");
+const repairedSession = updateRevisionSession(session, afterStatusChange, null, now);
+assert(repairedSession.version === session.version + 1, "repair advances the saved list version");
+assert(
+  repairedSession.entries.map(entry => entry.id).join() === selectedIds.filter(id => id !== "slot-04" && id !== "slot-06").join(),
+  "repair removes unavailable pending questions and preserves completed entries, order, and membership"
+);
+assert(updateRevisionSession(repairedSession, afterStatusChange, session.version, now) === repairedSession,
+  "a stale replacement cannot replace a repaired list");
 assert(
   visibleAfterMark.map(p => p.id).join() === selectedIds.join() &&
     visibleAfterMark.length === 10 &&

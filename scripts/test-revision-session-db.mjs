@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { createRevisionDb, revisionUser, otherRevisionUser } from "./fixtures/revision-db.mjs";
+import { createRevisionDb, revisionRepairMigration, revisionUser, otherRevisionUser } from "./fixtures/revision-db.mjs";
 
 const db = await createRevisionDb();
 const asUser = async id => {
@@ -11,7 +11,7 @@ const asUser = async id => {
 const load = async (version = null) => (await db.query("SELECT get_revision_session($1) AS session", [version])).rows[0].session;
 const revise = async id => db.query("SELECT mutate_problem_progress($1,'revise','{}', $2)", [id, randomUUID()]);
 try {
-  await db.exec(await readFile("supabase/migrations/027_revision_sessions.sql", "utf8"));
+  await db.exec(await readFile(revisionRepairMigration, "utf8"));
   await asUser(revisionUser);
   const initial = await load();
   assert.equal(initial.entries.length, 10);
@@ -49,9 +49,32 @@ try {
   assert.equal((await load(empty.version)).entries.length, 1, "Replace can refill an empty list");
   await asUser(revisionUser);
   assert.deepEqual(await load(), next, "account switches leave the first account intact");
+
+  const [completedEntry, unsolvedEntry, missingEntry] = next.entries;
+  await revise(completedEntry.id);
+  for (const { id } of [completedEntry, unsolvedEntry]) {
+    await db.query("SELECT mutate_problem_progress($1,'status','\"unsolved\"',$2)", [id, randomUUID()]);
+  }
+  await db.exec("RESET ROLE");
+  await db.query("DELETE FROM user_problems WHERE user_id=$1 AND problem_id=$2", [revisionUser, missingEntry.id]);
+  await asUser(revisionUser);
+  const repaired = await load();
+  assert.deepEqual(repaired, {
+    version: next.version + 1,
+    entries: [completedEntry, ...next.entries.slice(3)],
+  }, "loading removes unavailable pending entries and preserves the rest of the saved list");
+  assert.equal(await completed(repaired), 1, "a completed checkmark survives a status change");
+  assert.deepEqual(await load(next.version), repaired, "a device with the old list cannot replace the repaired list");
+  assert.deepEqual(await load(), repaired, "a repaired list resumes without another version change");
+  const refilled = await load(repaired.version);
+  assert.equal(refilled.entries.length, 10);
+  assert.ok(refilled.entries.every(entry => ![completedEntry.id, unsolvedEntry.id, missingEntry.id].includes(entry.id)));
+  await revise(refilled.entries[0].id);
+  assert.equal(await completed(await load()), 1, "a solved question can still be revised after the repair");
+
   await asUser("");
   await assert.rejects(load(), /Not authenticated/);
   await db.exec("SET ROLE anon");
   await assert.rejects(load(), /permission denied/);
-  console.log("Revision session SQL passed: resume, five checks, cross-day completion, explicit replacement, stale-device retries, isolation, empty list, authorization, migration rerun");
+  console.log("Revision session SQL passed: resume, five checks, cross-day completion, explicit replacement, stale-device retries, isolation, empty list, unavailable entries, authorization, migration rerun");
 } finally { await db.close(); }
