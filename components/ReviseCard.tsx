@@ -2,7 +2,7 @@
 
 import { PressButton } from "@/components/interior/press-depth";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { RotateCcw } from "lucide-react";
 import { useSessionLibrary } from "@/components/SessionLibraryProvider";
@@ -71,8 +71,21 @@ export function ReviseCard({
     return () => { active = false; };
   }, [refreshVersion, retryVersion]);
 
-  const queueIds = session?.entries.map(entry => entry.id) ?? [];
-  const queue = materializeRevisionQueue(queueIds, library);
+  const queueIds = useMemo(
+    () => session?.entries.map((entry) => entry.id) ?? [],
+    [session],
+  );
+  const queue = useMemo(
+    () => materializeRevisionQueue(queueIds, library),
+    [queueIds, library],
+  );
+  const initialBestSolve = useMemo(
+    () =>
+      Object.fromEntries(
+        queue.map((p) => [p.id, p.user_problem?.best_solve_seconds ?? null]),
+      ),
+    [queue],
+  );
   const revisedIds = session ? revisedSessionIds(session, queue) : new Set<string>();
   const savingIds = new Set(queueIds.filter(id => pendingIds.has(id)));
   const revisedCount = revisedIds.size;
@@ -109,10 +122,6 @@ export function ReviseCard({
   }
 
   const allDone = queue.length > 0 && revisedCount >= queue.length;
-
-  const initialBestSolve = Object.fromEntries(
-    queue.map((p) => [p.id, p.user_problem?.best_solve_seconds ?? null]),
-  );
 
   return (
     <ProblemTimerProvider initialBestSolve={initialBestSolve} saveTime={store.saveTime}>

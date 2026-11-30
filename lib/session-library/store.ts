@@ -14,11 +14,30 @@ type Change = { id: string; apply: (problem: ProblemWithProgress) => ProblemWith
 export type LibrarySnapshot = {
   loaded: boolean;
   problems: ProblemWithProgress[];
+  topics: readonly string[];
   pendingIds: ReadonlySet<string>;
   refreshing: boolean;
   refreshVersion: number;
   error: string | null;
 };
+
+function extractTopics(problems: readonly ProblemWithProgress[]): string[] {
+  const set = new Set<string>();
+  for (const problem of problems) {
+    for (const topic of problem.topics) {
+      set.add(topic);
+    }
+  }
+  return [...set].sort();
+}
+
+function sameStringList(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
 
 function withProgress(problem: ProblemWithProgress, userId: string) {
   const initialized = withProblemFavorite(problem, problem.user_problem?.is_favorite ?? false);
@@ -45,7 +64,15 @@ export class SessionLibrary {
   ) {
     this.confirmed = problems ?? [];
     this.lastSyncedAt = problems !== null ? this.now() : null;
-    this.snapshot = { problems: this.confirmed, loaded: problems !== null, pendingIds: new Set(), refreshing: false, refreshVersion: 0, error: null };
+    this.snapshot = {
+      problems: this.confirmed,
+      topics: extractTopics(this.confirmed),
+      loaded: problems !== null,
+      pendingIds: new Set(),
+      refreshing: false,
+      refreshVersion: 0,
+      error: null,
+    };
   }
 
   getSnapshot = () => this.snapshot;
@@ -68,7 +95,12 @@ export class SessionLibrary {
     this.confirmed = [];
     this.pending = [];
     this.lastSyncedAt = null;
-    this.publish({ loaded: false, error: null, refreshing: false });
+    this.publish({
+      loaded: false,
+      topics: this.snapshot.topics.length === 0 ? this.snapshot.topics : [],
+      error: null,
+      refreshing: false,
+    });
   };
 
   clearError = () => this.publish({ error: null });
@@ -97,8 +129,12 @@ export class SessionLibrary {
         // The response may predate a write that has already finished successfully.
         this.confirmed = result.problems.map(problem =>
           (this.writes.get(problem.id) ?? 0) > startedAt ? current.get(problem.id) ?? problem : problem);
+        const nextTopics = extractTopics(this.confirmed);
+        const topics = sameStringList(this.snapshot.topics, nextTopics)
+          ? this.snapshot.topics
+          : nextTopics;
         this.lastSyncedAt = this.now();
-        this.publish({ loaded: true, refreshVersion: this.snapshot.refreshVersion + 1, error: null });
+        this.publish({ loaded: true, topics, refreshVersion: this.snapshot.refreshVersion + 1, error: null });
       } catch (error) {
         if (this.active) this.publish({ error: error instanceof Error ? error.message : "Could not refresh your library. Try again." });
       } finally {

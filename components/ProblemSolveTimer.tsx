@@ -1,34 +1,63 @@
 "use client";
 
+import { memo, useEffect, useState } from "react";
 import { PressButton } from "@/components/interior/press-depth";
-
 import { Button } from "@/components/ui/button";
 import { BestSolveTimeLabel } from "@/components/BestSolveTimeLabel";
 import { formatDurationMs } from "@/lib/format-duration";
-import { useProblemTimer } from "@/components/ProblemTimerContext";
+import {
+  useProblemTimer,
+  useProblemTimerState,
+} from "@/components/ProblemTimerContext";
 
-export function ProblemSolveTimer({
+function ElapsedReadout({
+  elapsedMs,
+  running,
+  startedAt,
+  compact,
+}: {
+  elapsedMs: number;
+  running: boolean;
+  startedAt: number | null;
+  compact: boolean;
+}) {
+  const [now, setNow] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!running || startedAt == null) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [running, startedAt]);
+
+  const displayMs =
+    running && startedAt != null && now != null
+      ? elapsedMs + Math.max(0, now - startedAt)
+      : elapsedMs;
+
+  return (
+    <p
+      aria-label="Elapsed time"
+      className={
+        compact
+          ? "font-mono text-base font-medium tabular-nums"
+          : "font-mono text-xl font-medium tabular-nums"
+      }
+    >
+      {formatDurationMs(displayMs)}
+    </p>
+  );
+}
+
+export const ProblemSolveTimer = memo(function ProblemSolveTimer({
   problemId,
   compact = false,
 }: {
   problemId: string;
   compact?: boolean;
 }) {
-  const {
-    getDisplayMs,
-    getBestSavedSeconds,
-    getSaveError,
-    isRunning,
-    start,
-    stop,
-    stopAndPersist,
-    reset,
-  } = useProblemTimer();
-
-  const displayMs = getDisplayMs(problemId);
-  const bestSaved = getBestSavedSeconds(problemId);
-  const saveError = getSaveError(problemId);
-  const running = isRunning(problemId);
+  const { start, stop, stopAndPersist, reset } = useProblemTimer();
+  const { elapsedMs, running, startedAt, bestSavedSeconds, saveError } =
+    useProblemTimerState(problemId);
 
   return (
     <div className={compact ? "min-w-0" : "practice-timer"}>
@@ -44,24 +73,26 @@ export function ProblemSolveTimer({
             compact ? "flex flex-wrap items-center gap-x-3 gap-y-1" : undefined
           }
         >
-          <p
-            aria-label="Elapsed time"
-            className={
-              compact
-                ? "font-mono text-base font-medium tabular-nums"
-                : "font-mono text-xl font-medium tabular-nums"
-            }
-          >
-            {formatDurationMs(displayMs)}
-          </p>
+          <ElapsedReadout
+            elapsedMs={elapsedMs}
+            running={running}
+            startedAt={startedAt}
+            compact={compact}
+          />
           <BestSolveTimeLabel
-            seconds={bestSaved}
+            seconds={bestSavedSeconds}
             className={compact ? "text-xs text-muted" : undefined}
           />
           {saveError && (
             <p className="mt-1 text-xs text-destructive" role="alert">
-              {saveError}
-              {" "}<PressButton type="button" className="underline" onClick={() => void stopAndPersist(problemId)}>Retry time save</PressButton>
+              {saveError}{" "}
+              <PressButton
+                type="button"
+                className="underline"
+                onClick={() => void stopAndPersist(problemId)}
+              >
+                Retry time save
+              </PressButton>
             </p>
           )}
         </div>
@@ -100,4 +131,4 @@ export function ProblemSolveTimer({
       </div>
     </div>
   );
-}
+});

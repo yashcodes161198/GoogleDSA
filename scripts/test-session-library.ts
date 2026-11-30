@@ -149,6 +149,31 @@ async function main() {
   await throttled.refresh();
   assert.equal(staleLoads, 3, "explicit refresh bypasses staleness cooldown");
 
-  console.log("Session library race, rollback, cooldown, timing and isolation tests passed");
+  // Topics list is sorted and keeps referential stability across progress edits and unchanged refreshes.
+  const taggedProblems: ProblemWithProgress[] = [
+    { ...initial, id: "p1", slug: "p1", title: "P1", topics: ["Graph", "Array"] },
+    { ...initial, id: "p2", slug: "p2", title: "P2", topics: ["Array", "DP"] },
+  ];
+  let refreshedProblems = taggedProblems;
+  const topicStore = new SessionLibrary("user", taggedProblems, transport({
+    load: async () => ({ userId: "user", problems: refreshedProblems }),
+  }));
+  const initialTopics = topicStore.getSnapshot().topics;
+  assert.deepEqual(initialTopics, ["Array", "DP", "Graph"]);
+  await topicStore.setFavorite("p1", true);
+  assert.equal(topicStore.getSnapshot().topics, initialTopics, "favorite toggle preserves topics reference");
+  await topicStore.setStatus("p1", "solved");
+  assert.equal(topicStore.getSnapshot().topics, initialTopics, "status change preserves topics reference");
+  await topicStore.revise("p1");
+  assert.equal(topicStore.getSnapshot().topics, initialTopics, "revision preserves topics reference");
+  await topicStore.refresh();
+  assert.equal(topicStore.getSnapshot().topics, initialTopics, "unchanged catalog refresh preserves topics reference");
+  refreshedProblems = [...taggedProblems, { ...initial, id: "p3", slug: "p3", title: "P3", topics: ["Tree"] }];
+  await topicStore.refresh();
+  assert.deepEqual(topicStore.getSnapshot().topics, ["Array", "DP", "Graph", "Tree"]);
+  topicStore.clear();
+  assert.deepEqual(topicStore.getSnapshot().topics, []);
+
+  console.log("Session library race, rollback, cooldown, timing, topics and isolation tests passed");
 }
 void main().catch(error => { console.error(error); process.exitCode = 1; });

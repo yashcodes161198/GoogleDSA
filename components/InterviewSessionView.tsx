@@ -2,7 +2,7 @@
 
 import { PressButton } from "@/components/interior/press-depth";
 
-import { useCallback, useOptimistic, useTransition, useState } from "react";
+import { useCallback, useMemo, useOptimistic, useTransition, useState } from "react";
 import { compareQuestionDifficulty } from "@/components/question-order";
 import { useRouter } from "next/navigation";
 import {
@@ -51,11 +51,15 @@ export function InterviewSessionView({
 
   const completedCount = optimisticProblems.filter((p) => p.completed).length;
 
-  const initialBestSolve = Object.fromEntries(
-    optimisticProblems.map((sp) => [
-      sp.problem_id,
-      sp.best_solve_seconds ?? null,
-    ]),
+  const initialBestSolve = useMemo(
+    () =>
+      Object.fromEntries(
+        optimisticProblems.map((sp) => [
+          sp.problem_id,
+          sp.best_solve_seconds ?? null,
+        ]),
+      ),
+    [optimisticProblems],
   );
 
   const toggleComplete = (problemId: string, completed: boolean, saveTime?: () => Promise<void>) => {
@@ -155,9 +159,14 @@ function InterviewSessionContent({
 }) {
   const { onLeetCodeClick, stopAndPersist } = useProblemTimer();
   const [showQuestions, setShowQuestions] = useState(false);
-  const displayedProblems = [...optimisticProblems].sort((a, b) =>
-    compareQuestionDifficulty(a.problem ?? {}, b.problem ?? {}),
+  const displayedProblems = useMemo(
+    () =>
+      [...optimisticProblems].sort((a, b) =>
+        compareQuestionDifficulty(a.problem ?? {}, b.problem ?? {}),
+      ),
+    [optimisticProblems],
   );
+  const handleExpire = useCallback(() => finish("completed"), [finish]);
 
   const handleCompleteChange = (problemId: string, checked: boolean) => {
     toggleComplete(problemId, checked, checked ? () => stopAndPersist(problemId) : undefined);
@@ -172,7 +181,7 @@ function InterviewSessionContent({
         {isActive ? (
           <InterviewTimer
             endsAt={session.ends_at}
-            onExpire={() => finish("completed")}
+            onExpire={handleExpire}
           />
         ) : (
           <div className="surface p-5">

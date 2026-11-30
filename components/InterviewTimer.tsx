@@ -12,6 +12,11 @@ export function InterviewTimer({
 }) {
   const [remainingMs, setRemainingMs] = useState<number | null>(null);
   const expiredRef = useRef(false);
+  const onExpireRef = useRef(onExpire);
+
+  useEffect(() => {
+    onExpireRef.current = onExpire;
+  }, [onExpire]);
 
   useEffect(() => {
     expiredRef.current = false;
@@ -23,13 +28,13 @@ export function InterviewTimer({
       setRemainingMs(Math.max(0, ms));
       if (ms <= 0 && !expiredRef.current) {
         expiredRef.current = true;
-        onExpire?.();
+        onExpireRef.current?.();
       }
     };
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-  }, [endsAt, onExpire]);
+  }, [endsAt]);
 
   const totalSeconds = Math.floor((remainingMs ?? 0) / 1000);
   const hours = Math.floor(totalSeconds / 3600);
