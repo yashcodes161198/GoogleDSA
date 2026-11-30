@@ -7,7 +7,6 @@ import { PressButton } from "@/components/interior/press-depth";
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { markProblemRevised, saveProblemSolveTime, setProblemFavorite, updateProblemStatus } from "@/app/actions";
-import { createClient } from "@/lib/supabase/client";
 import { SessionLibrary } from "@/lib/session-library/store";
 import type { ProblemWithProgress } from "@/lib/types";
 
@@ -39,15 +38,44 @@ export function SessionLibraryProvider({ userId, initialProblems = null, canAddQ
     };
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onFocus);
-    const subscription = localMode ? null : createClient().auth.onAuthStateChange((event, session) => {
-      if (event === "SIGNED_OUT" || (session && session.user.id !== userId)) {
-        store.clear();
-        router.refresh();
+
+    let cancelled = false;
+    let subscription: { unsubscribe: () => void } | null = null;
+    let idleId: number | null = null;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+
+    if (!localMode) {
+      const attachAuthListener = () => {
+        void import("@/lib/supabase/client")
+          .then(({ createClient }) => {
+            if (cancelled) return;
+            subscription = createClient().auth.onAuthStateChange((event, session) => {
+              if (event === "SIGNED_OUT" || (session && session.user.id !== userId)) {
+                store.clear();
+                router.refresh();
+              }
+            }).data.subscription;
+          })
+          .catch(() => {
+            // Server/API auth checks remain authoritative if the optional listener chunk fails.
+          });
+      };
+
+      if (typeof window.requestIdleCallback === "function") {
+        idleId = window.requestIdleCallback(attachAuthListener, { timeout: 2000 });
+      } else {
+        timerId = setTimeout(attachAuthListener, 250);
       }
-    }).data.subscription;
+    }
+
     return () => {
+      cancelled = true;
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onFocus);
+      if (idleId !== null && typeof window.cancelIdleCallback === "function") {
+        window.cancelIdleCallback(idleId);
+      }
+      if (timerId !== null) clearTimeout(timerId);
       subscription?.unsubscribe();
     };
   }, [store, userId, localMode, router]);

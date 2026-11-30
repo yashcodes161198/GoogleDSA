@@ -2,25 +2,18 @@
 
 import { createContext, useContext, useState } from "react";
 import { saveThemeSettings } from "@/app/theme-actions";
-import { themeVariables, type ThemeSettings } from "@/lib/themes/catalog";
-
-function apply(settings: ThemeSettings) {
-  const root = document.documentElement;
-  for (const mode of ["light", "dark"]) {
-    for (const key of Array.from(root.style)) {
-      if (key.startsWith(`--${mode}-`)) root.style.removeProperty(key);
-    }
-  }
-  for (const [key, value] of Object.entries(themeVariables(settings))) root.style.setProperty(key, value);
-  root.dataset.themeMode = settings.mode;
-}
+import {
+  applyThemeVariables,
+  snapshotThemeVariables,
+  type ThemeSettings,
+} from "@/lib/themes/types";
 
 const ThemeContext = createContext<{
   settings: ThemeSettings;
   saving: boolean;
   message: string;
   error: string | null;
-  update: (settings: ThemeSettings) => Promise<void>;
+  update: (settings: ThemeSettings, variables?: Record<string, string>) => Promise<void>;
 } | null>(null);
 
 export function ThemeProvider({ initialSettings, children }: {
@@ -31,21 +24,25 @@ export function ThemeProvider({ initialSettings, children }: {
   const [message, setMessage] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  async function update(next: ThemeSettings) {
+  async function update(next: ThemeSettings, nextVariables?: Record<string, string>) {
     if (saving) return;
     const previous = settings;
+    const root = document.documentElement;
+    const previousSnapshot = snapshotThemeVariables(root);
     setSaving(true);
     setError(null);
     setMessage("Saving appearance…");
     setSettings(next);
-    apply(next);
     try {
+      const resolvedVariables =
+        nextVariables ?? (await import("@/lib/themes/catalog")).themeVariables(next);
+      applyThemeVariables(root, next.mode, resolvedVariables);
       const result = await saveThemeSettings(next);
       if (result.error) throw new Error(result.error);
       setMessage("Appearance saved.");
     } catch {
       setSettings(previous);
-      apply(previous);
+      applyThemeVariables(root, previousSnapshot.mode, previousSnapshot.variables);
       setMessage("");
       setError("Your theme could not be saved. Try again.");
     } finally {

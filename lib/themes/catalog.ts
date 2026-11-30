@@ -1,17 +1,12 @@
 import palettes from "./pomotroid.json";
+import {
+  DEFAULT_THEME_SETTINGS,
+  type Theme,
+  type ThemeMode,
+  type ThemeSettings,
+} from "./types";
 
-export type ThemeMode = "system" | "light" | "dark";
-export type ThemeSettings = { mode: ThemeMode; light: string; dark: string };
-export type Theme = {
-  id: string;
-  name: string;
-  mode: "light" | "dark";
-  tokens: Record<string, string>;
-};
-
-export const DEFAULT_THEME_SETTINGS: ThemeSettings = {
-  mode: "system", light: "google-dsa-light", dark: "google-dsa-dark",
-};
+export { DEFAULT_THEME_SETTINGS, type Theme, type ThemeMode, type ThemeSettings };
 
 const light = {
   background: "#f5f7fa", foreground: "#202936", surface: "#ffffff",

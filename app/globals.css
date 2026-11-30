@@ -709,6 +709,43 @@
 .interior-segment input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit; }
 .interior-segment > span:last-child { pointer-events: none; }
 .interior-tooltip { width: max-content; max-width: 240px; flex-shrink: 0; border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; color: var(--foreground); background: var(--surface); box-shadow: 0 2px 8px rgb(0 0 0 / .14); font-size: 12px; font-weight: 500; line-height: 1.4; }
+@keyframes interior-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes interior-disclosure-in {
+  from { opacity: 0; transform: translateY(-3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes interior-field-error-in {
+  from { opacity: 0; transform: translateY(-2px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes interior-page-num-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes interior-value-flash-in {
+  from { opacity: 0; transform: translateY(0.45em); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes interior-tooltip-in {
+  from { opacity: 0; transform: translateY(7px) scale(0.9); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes interior-spark {
+  from { transform: translate(0, 0) scale(0.6); opacity: 0.85; }
+  to { transform: translate(var(--spark-x), var(--spark-y)) scale(1); opacity: 0; }
+}
+.interior-fade-in { animation: interior-fade-in 150ms cubic-bezier(.23, 1, .32, 1) both; }
+.interior-disclosure { animation: interior-disclosure-in 180ms cubic-bezier(.23, 1, .32, 1) both; }
+.interior-field-error { animation: interior-field-error-in 180ms cubic-bezier(.23, 1, .32, 1) both; }
+.interior-popover { animation: interior-fade-in 160ms cubic-bezier(.23, 1, .32, 1) both; }
+.interior-page-num { animation: interior-page-num-in 180ms cubic-bezier(.23, 1, .32, 1) both; }
+.interior-value-flash { animation: interior-value-flash-in 180ms cubic-bezier(.23, 1, .32, 1) both; }
+.interior-tooltip-in { animation: interior-tooltip-in 160ms cubic-bezier(.23, 1, .32, 1) both; }
+.interior-tooltip-out { opacity: 0; transition: opacity 120ms ease-out; }
+.interior-spark { animation: interior-spark 440ms cubic-bezier(.23, 1, .32, 1) var(--spark-delay, 0s) forwards; }
 @media (prefers-reduced-motion: reduce) {
   .interior-press:active:not(:disabled) { translate: none; }
 }

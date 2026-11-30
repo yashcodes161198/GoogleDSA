@@ -5,8 +5,8 @@ import { StartInterviewButton } from "@/components/StartInterviewButton";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   getActiveInterviewSession,
+  getAuthenticatedProblemsCatalog,
   getInterviewSessionsWithSummary,
-  getProblemsWithProgress,
 } from "@/lib/data";
 import type { Difficulty, InterviewSessionSummary } from "@/lib/types";
 
@@ -53,7 +53,7 @@ export default async function InterviewPage() {
   const [active, summaries, problems] = await Promise.all([
     getActiveInterviewSession(),
     getInterviewSessionsWithSummary(),
-    getProblemsWithProgress(),
+    getAuthenticatedProblemsCatalog(),
   ]);
 
   const pastSessions = summaries.filter(

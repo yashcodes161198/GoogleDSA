@@ -5,7 +5,6 @@ import { LoadingLabel } from "@/components/interior/loading-button";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
 import { signInWithGoogle } from "@/lib/supabase/oauth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,6 +30,7 @@ export function AuthForm({ mode, initialError = null }: { mode: "login" | "signu
     setError(null);
     setMessage(null);
 
+    const { createClient } = await import("@/lib/supabase/client");
     const supabase = createClient();
 
     if (mode === "signup") {
@@ -60,6 +60,7 @@ export function AuthForm({ mode, initialError = null }: { mode: "login" | "signu
     setError(null);
     setMessage(null);
     try {
+      const { createClient } = await import("@/lib/supabase/client");
       const { error } = await signInWithGoogle(createClient(), `${window.location.origin}/auth/callback`);
       if (error) {
         setError(error.message);

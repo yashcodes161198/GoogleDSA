@@ -4,7 +4,6 @@ import { SelectionIndicator } from "@/components/interior/tabs";
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
 import { navLinks } from "@/lib/nav-links";
 import { Button } from "@/components/ui/button";
 import { BookOpen, LogOut, Settings } from "lucide-react";
@@ -26,6 +25,7 @@ export function AppNav({
       router.refresh();
       return;
     }
+    const { createClient } = await import("@/lib/supabase/client");
     const supabase = createClient();
     await supabase.auth.signOut();
     router.push("/login");

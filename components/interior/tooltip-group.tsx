@@ -13,7 +13,14 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
 
 function TooltipPortal({
   id,
@@ -28,7 +35,12 @@ function TooltipPortal({
   triggerRef: RefObject<HTMLSpanElement | null>;
   onExitComplete: () => void;
 }) {
-  const reduced = useReducedMotion();
+  useEffect(() => {
+    if (open) return;
+    const timeoutId = setTimeout(onExitComplete, prefersReducedMotion() ? 0 : 120);
+    return () => clearTimeout(timeoutId);
+  }, [open, onExitComplete]);
+
   const place = useCallback(
     (node: HTMLSpanElement | null) => {
       if (!node || !triggerRef.current) return;
@@ -45,28 +57,20 @@ function TooltipPortal({
   if (typeof document === "undefined") return null;
 
   return createPortal(
-    <AnimatePresence onExitComplete={onExitComplete}>
-      {open && (
-        <span ref={place} className="pointer-events-none fixed z-[100] w-max">
-          <motion.span
-            id={id}
-            role="tooltip"
-            className="interior-tooltip block"
-            style={{ maxWidth: "min(240px, calc(100vw - 16px))" }}
-            initial={reduced ? false : { opacity: 0, scale: 0.9, y: 7 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, transition: { duration: reduced ? 0 : 0.12 } }}
-            transition={
-              reduced
-                ? { duration: 0 }
-                : { type: "spring", stiffness: 560, damping: 34, mass: 0.6 }
-            }
-          >
-            {label}
-          </motion.span>
-        </span>
-      )}
-    </AnimatePresence>,
+    <span ref={place} className="pointer-events-none fixed z-[100] w-max">
+      <span
+        id={id}
+        role="tooltip"
+        className={
+          open
+            ? "interior-tooltip interior-tooltip-in block"
+            : "interior-tooltip interior-tooltip-out block"
+        }
+        style={{ maxWidth: "min(240px, calc(100vw - 16px))" }}
+      >
+        {label}
+      </span>
+    </span>,
     document.body,
   );
 }

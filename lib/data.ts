@@ -11,7 +11,7 @@ import {
 import { createClient } from "@/lib/supabase/server";
 import { getUser } from "@/lib/auth";
 import { getDisplayName } from "@/lib/display-name";
-import { isPracticeToday } from "@/lib/practice-day";
+import { computeStatsFromProblems } from "@/lib/dashboard-stats";
 import { activityBounds, activityAction, activityDayKey, summarizeActivity, type ActivitySummary, type ActivityFilter, type ActivityPeriod, type ScoreActivity } from "@/lib/activity";
 import { beforeCursor, cursorPage, type Cursor } from "@/lib/pagination";
 import { enrichProblemFromCsv } from "@/lib/problems-enrich";
@@ -42,30 +42,6 @@ export async function getCurrentDisplayName(): Promise<string> {
   return getDisplayName(await getUser());
 }
 
-function revisionStats(problems: ProblemWithProgress[]) {
-  const today = new Date();
-  let solvedToday = 0;
-  let revisionsDoneToday = 0;
-  let revisedProblemsToday = 0;
-  let notRevisedToday = 0;
-  for (const p of problems) {
-    const revisedToday = isPracticeToday(p.user_problem?.last_revised_at, today);
-    if (revisedToday) {
-      revisionsDoneToday += p.user_problem?.daily_revision_count ?? 1;
-    }
-    if (p.status !== "solved") continue;
-    if (isPracticeToday(p.user_problem?.solved_at, today)) solvedToday += 1;
-    if (revisedToday) {
-      revisedProblemsToday += 1;
-    } else {
-      notRevisedToday += 1;
-    }
-  }
-  const remainingQuota = Math.max(0, DAILY_REVISION_LIMIT - revisedProblemsToday);
-  const revisionsDueToday = Math.min(remainingQuota, notRevisedToday);
-  return { solvedToday, revisionsDoneToday, revisionsDueToday };
-}
-
 // Callers must authenticate the user before calling getProblemsCatalog.
 // When SUPABASE_SERVICE_ROLE_KEY is set, the catalog is cached via Next.js
 // unstable_cache (cookie-free) tagged with "problems-catalog"; otherwise an
@@ -78,6 +54,13 @@ const getProblemsCatalog = cache(async (supabase: Awaited<ReturnType<typeof crea
 
   return getCachedProblemsCatalog(supabase);
 });
+
+export async function getAuthenticatedProblemsCatalog(): Promise<Problem[]> {
+  const user = await getCurrentUser();
+  if (!user) return [];
+  if (isLocalMode()) return getMemoryStore().getProblemsCatalog();
+  return getProblemsCatalog(await createClient());
+}
 
 export async function getWeeklyLeaderboard(): Promise<{
   entries: LeaderboardEntry[];
@@ -288,59 +271,7 @@ function practiceProgress(progress: UserProblem): Omit<UserProblem, "notes"> {
     last_solve_seconds, best_solve_seconds, is_favorite };
 }
 
-export function computeStatsFromProblems(
-  problems: ProblemWithProgress[]
-): DashboardStats {
-  const now = Date.now();
-  const dailyStats = revisionStats(problems);
-
-  const byDifficulty: DashboardStats["byDifficulty"] = {
-    EASY: { solved: 0, total: 0 },
-    MEDIUM: { solved: 0, total: 0 },
-    HARD: { solved: 0, total: 0 },
-  };
-
-  const topicMap = new Map<string, { solved: number; total: number }>();
-
-  let solved = 0;
-  let reviewsDue = 0;
-
-  for (const p of problems) {
-    byDifficulty[p.difficulty].total += 1;
-    if (p.status === "solved") {
-      solved += 1;
-      byDifficulty[p.difficulty].solved += 1;
-      if (
-        p.user_problem?.next_review_at &&
-        new Date(p.user_problem.next_review_at).getTime() <= now
-      ) {
-        reviewsDue += 1;
-      }
-    }
-
-    for (const topic of p.topics.length ? p.topics : ["General"]) {
-      const entry = topicMap.get(topic) ?? { solved: 0, total: 0 };
-      entry.total += 1;
-      if (p.status === "solved") entry.solved += 1;
-      topicMap.set(topic, entry);
-    }
-  }
-
-  const topicCoverage = [...topicMap.entries()]
-    .map(([topic, stats]) => ({ topic, ...stats }))
-    .sort((a, b) => a.solved / a.total - b.solved / b.total)
-    .slice(0, 12);
-
-  return {
-    total: problems.length,
-    solved,
-    unsolved: problems.length - solved,
-    reviewsDue,
-    ...dailyStats,
-    byDifficulty,
-    topicCoverage,
-  };
-}
+export { computeStatsFromProblems };
 
 export async function getDashboardStats(
   problems?: ProblemWithProgress[]
