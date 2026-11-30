@@ -34,10 +34,17 @@ export class SessionLibrary {
   private epoch = 0;
   private active = true;
   private inFlight: Promise<void> | null = null;
+  private lastSyncedAt: number | null;
   private snapshot: LibrarySnapshot;
 
-  constructor(private userId: string, problems: ProblemWithProgress[] | null, private transport: LibraryTransport) {
+  constructor(
+    private userId: string,
+    problems: ProblemWithProgress[] | null,
+    private transport: LibraryTransport,
+    private now: () => number = Date.now,
+  ) {
     this.confirmed = problems ?? [];
+    this.lastSyncedAt = problems !== null ? this.now() : null;
     this.snapshot = { problems: this.confirmed, loaded: problems !== null, pendingIds: new Set(), refreshing: false, refreshVersion: 0, error: null };
   }
 
@@ -60,11 +67,21 @@ export class SessionLibrary {
     this.active = false;
     this.confirmed = [];
     this.pending = [];
+    this.lastSyncedAt = null;
     this.publish({ loaded: false, error: null, refreshing: false });
   };
 
   clearError = () => this.publish({ error: null });
   ensureLoaded = () => this.snapshot.loaded ? Promise.resolve() : this.refresh();
+
+  refreshIfStale = (minAgeMs = 30_000): Promise<void> => {
+    if (!this.active || !this.snapshot.loaded) return Promise.resolve();
+    if (this.inFlight) return this.inFlight;
+    if (this.lastSyncedAt !== null && this.now() - this.lastSyncedAt < minAgeMs) {
+      return Promise.resolve();
+    }
+    return this.refresh();
+  };
 
   refresh = (): Promise<void> => {
     if (!this.active) return Promise.resolve();
@@ -80,6 +97,7 @@ export class SessionLibrary {
         // The response may predate a write that has already finished successfully.
         this.confirmed = result.problems.map(problem =>
           (this.writes.get(problem.id) ?? 0) > startedAt ? current.get(problem.id) ?? problem : problem);
+        this.lastSyncedAt = this.now();
         this.publish({ loaded: true, refreshVersion: this.snapshot.refreshVersion + 1, error: null });
       } catch (error) {
         if (this.active) this.publish({ error: error instanceof Error ? error.message : "Could not refresh your library. Try again." });

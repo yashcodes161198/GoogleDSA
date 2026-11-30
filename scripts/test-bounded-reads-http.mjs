@@ -9,6 +9,7 @@ process.env.USE_LOCAL_DB = "false";
 process.env.NEXT_PUBLIC_USE_LOCAL_DB = "false";
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://auth-test.supabase.co";
 process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "test-anon-key";
+process.env.SUPABASE_SERVICE_ROLE_KEY = "";
 process.env.NODE_ENV = "production";
 process.env.CSP_ENFORCE ??= "true";
 const uid = n => `00000000-0000-0000-0000-${String(n).padStart(12,"0")}`;
@@ -51,26 +52,57 @@ globalThis.fetch=async (input,init)=>{
     if(url.searchParams.has("status")) return Response.json(null);
     return Response.json(url.searchParams.get("id")===`eq.${activeSession.id}`?activeSession:url.searchParams.has("id")?session:[session]);
   }
+  const pagedResponse=(allRemaining,pageRows)=>{
+    const responseHeaders={};
+    if((headers.get("prefer")??"").includes("count=exact")) {
+      responseHeaders["content-range"]=pageRows.length>0?`0-${pageRows.length-1}/${allRemaining.length}`:`*/${allRemaining.length}`;
+    }
+    return Response.json(pageRows,{headers:responseHeaders});
+  };
   if(url.pathname==="/rest/v1/interview_session_problems") {
-    assert.equal(url.searchParams.get("order"),"position.asc");
     assert.equal(url.searchParams.get("limit"),"500");
+    const sessionFilter=url.searchParams.get("session_id")??"";
+    if(sessionFilter.startsWith("in.(")) {
+      assert.equal(url.searchParams.get("order"),"session_id.asc,position.asc");
+      const ids=new Set(sessionFilter.slice(4,-1).split(",").filter(Boolean));
+      const allRows=[
+        ...(ids.has(session.id)?sessionProblems:[]),
+        ...(ids.has(activeSession.id)?[{...sessionProblems[0],session_id:activeSession.id,completed:fixture.completed}]:[]),
+      ].sort((a,b)=>a.session_id.localeCompare(b.session_id)||a.position-b.position);
+      const orFilter=url.searchParams.get("or");
+      let remaining=allRows;
+      if(orFilter) {
+        const match=orFilter.match(/session_id\.gt\.([^,]+),and\(session_id\.eq\.([^,]+),position\.gt\.(\d+)\)/);
+        assert.ok(match,"valid composite keyset cursor");
+        const [,afterSession,,afterPos]=match;
+        remaining=allRows.filter(row=>row.session_id>afterSession||(row.session_id===afterSession&&row.position>Number(afterPos)));
+      }
+      return pagedResponse(remaining,remaining.slice(0,137));
+    }
+    assert.equal(url.searchParams.get("order"),"position.asc");
     const after=Number(url.searchParams.get("position")?.replace(/^gt\./,"")??0);
-    const rows=url.searchParams.get("session_id")===`eq.${activeSession.id}`?
+    const rows=sessionFilter===`eq.${activeSession.id}`?
       [{...sessionProblems[0],session_id:activeSession.id,completed:fixture.completed}]:sessionProblems;
-    return Response.json(rows.filter(row=>row.position>after).slice(0,137));
+    const remaining=rows.filter(row=>row.position>after);
+    return pagedResponse(remaining,remaining.slice(0,137));
   }
   if(url.pathname==="/rest/v1/problems" || url.pathname==="/rest/v1/user_problems") {
     const select=url.searchParams.get("select");
     assert.ok(select && !select.includes("*") && !select.split(",").includes("notes"),"library requests omit stored notes and wildcard columns");
     const key=url.pathname.endsWith("/problems")?"id":"problem_id";
-    const after=url.searchParams.get(key)?.replace(/^gt\./,"");
+    const keyParams=url.searchParams.getAll(key);
+    const after=keyParams.find(value=>value.startsWith("gt."))?.slice(3);
+    const inParam=keyParams.find(value=>value.startsWith("in.("));
+    const allowedIds=inParam?new Set(inParam.slice(4,-1).split(",").filter(Boolean)):null;
     if(after && fixture.failPage) return Response.json({code:"FIXTURE",message:"Injected page failure"},{status:500});
     assert.equal(url.searchParams.get("order"),`${key}.asc`);
     assert.equal(url.searchParams.get("limit"),"500");
     if(url.pathname.endsWith("/problems") && !after) fixture.libraryReads++;
     const rows=url.pathname.endsWith("/problems")?problems:progress.get(user.id);
     // A configured cap below the client's requested limit must not truncate the library.
-    return Response.json(rows.filter(row=>!after||row[key]>after).slice(0,137).map(row=>Object.fromEntries(select.split(",").map(key=>[key,row[key]]))));
+    const remaining=rows.filter(row=>(!allowedIds||allowedIds.has(row[key]))&&(!after||row[key]>after));
+    const pageRows=remaining.slice(0,137).map(row=>Object.fromEntries(select.split(",").map(col=>[col,row[col]])));
+    return pagedResponse(remaining,pageRows);
   }
   const p=init?.body?JSON.parse(String(init.body)):{};
   if(url.pathname.endsWith("/rpc/get_revision_session")) return Response.json({version:1,
@@ -310,7 +342,7 @@ try {
   const dashboard=await context.request.get(`${base}/dashboard`);
   assert.equal(dashboard.status(),200);
   const dashboardRequests=fixture.requests.slice(dashboardStart);
-  assert.equal(dashboardRequests.filter(r=>r.path==="/rest/v1/problems"&&!new URLSearchParams(r.query).has("id")).length,1);
+  assert.equal(dashboardRequests.filter(r=>r.path==="/rest/v1/problems").length,0,"dashboard reuses cached problems catalog");
   assert.equal(dashboardRequests.filter(r=>r.path==="/rest/v1/user_problems"&&!new URLSearchParams(r.query).get("problem_id")?.startsWith("gt.")).length,1,"dashboard reads one progress snapshot");
   assert.ok(!dashboardRequests.some(r=>r.path.includes("get_user_dashboard_stats")),"no redundant stats RPC");
   fixture.failPage=true;

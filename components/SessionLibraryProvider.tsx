@@ -12,6 +12,7 @@ import { SessionLibrary } from "@/lib/session-library/store";
 import type { ProblemWithProgress } from "@/lib/types";
 
 const LibraryContext = createContext<{ store: SessionLibrary; canAddQuestion: boolean } | null>(null);
+const FOCUS_REFRESH_MIN_AGE_MS = 30_000;
 
 export function SessionLibraryProvider({ userId, initialProblems = null, canAddQuestion, localMode, children }: {
   userId: string; initialProblems?: ProblemWithProgress[] | null; canAddQuestion: boolean; localMode: boolean; children: React.ReactNode;
@@ -33,7 +34,9 @@ export function SessionLibraryProvider({ userId, initialProblems = null, canAddQ
   }));
 
   useEffect(() => {
-    const onFocus = () => { if (document.visibilityState === "visible" && store.getSnapshot().loaded) void store.refresh(); };
+    const onFocus = () => {
+      if (document.visibilityState === "visible") void store.refreshIfStale(FOCUS_REFRESH_MIN_AGE_MS);
+    };
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onFocus);
     const subscription = localMode ? null : createClient().auth.onAuthStateChange((event, session) => {

@@ -1,7 +1,8 @@
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { getUser, isAdminUser } from "@/lib/auth";
 import { isLocalMode } from "@/lib/config";
 import { getMemoryStore } from "@/lib/memory/store";
+import { invalidateProblemsCatalogCache, PROBLEMS_CATALOG_TAG } from "@/lib/problems-catalog-cache";
 import { createClient } from "@/lib/supabase/server";
 import { isUuid } from "@/lib/validation";
 
@@ -33,6 +34,8 @@ export async function DELETE(
       return Response.json({ error: "Question not found" }, { status: 404, headers });
     }
 
+    invalidateProblemsCatalogCache();
+    revalidateTag(PROBLEMS_CATALOG_TAG, { expire: 0 });
     revalidatePath("/", "layout");
     return Response.json({ deleted: true, id }, { headers });
   } catch {

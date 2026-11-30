@@ -4,7 +4,6 @@ import { LoadingLabel } from "@/components/interior/loading-button";
 
 import { PressButton } from "@/components/interior/press-depth";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ImagePlus, MessageCircle, Send, X } from "lucide-react";
 import { editLeaderboardComment, postLeaderboardComment } from "@/app/leaderboard-comment-actions";
@@ -21,7 +20,6 @@ function CommentComposer({
   parentId: string | null;
   onPosted?: () => void;
 }) {
-  const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const previewUrlRef = useRef<string | null>(null);
@@ -62,7 +60,6 @@ function CommentComposer({
       formRef.current?.reset();
       chooseFile(null);
       onPosted?.();
-      router.refresh();
     } catch {
       setError("Could not post your comment. Please try again.");
     } finally {
@@ -136,8 +133,8 @@ function CommentComposer({
 }
 
 function CommentMessage({ comment, currentUserId }: { comment: LeaderboardComment; currentUserId: string }) {
-  const router = useRouter();
-  const [body, setBody] = useState(comment.body);
+  const [savedBody, setSavedBody] = useState<{ source: string; value: string } | null>(null);
+  const body = savedBody && savedBody.source === comment.body ? savedBody.value : comment.body;
   const [draft, setDraft] = useState(comment.body);
   const [editing, setEditing] = useState(false);
   const [pending, setPending] = useState(false);
@@ -154,10 +151,9 @@ function CommentMessage({ comment, currentUserId }: { comment: LeaderboardCommen
         return;
       }
       const saved = draft.trim();
-      setBody(saved);
+      setSavedBody({ source: comment.body, value: saved });
       setDraft(saved);
       setEditing(false);
-      router.refresh();
     } catch {
       setError("Could not save your comment. Please try again.");
     } finally {
@@ -211,7 +207,7 @@ function CommentMessage({ comment, currentUserId }: { comment: LeaderboardCommen
         <PressButton
           type="button"
           className={styles.replyButton}
-          onClick={() => setEditing(true)}
+          onClick={() => { setDraft(body); setEditing(true); }}
         >
           Edit
         </PressButton>
@@ -318,10 +314,16 @@ export function LeaderboardDiscussion({
   currentUserId: string;
   nextCursor: Cursor | null;
 }) {
-  const [topLevel, setThreads] = useState(comments);
-  const [cursor, setCursor] = useState(initialCursor);
+  const [extra, setExtra] = useState<{
+    base: LeaderboardComment[];
+    threads: LeaderboardComment[];
+    cursor: Cursor | null;
+  } | null>(null);
   const [pending, setPending] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
+  const isCurrentExtra = extra !== null && extra.base === comments;
+  const topLevel = isCurrentExtra ? [...comments, ...extra.threads] : comments;
+  const cursor = isCurrentExtra ? extra.cursor : initialCursor;
   async function loadMore() {
     setPending(true);
     setPageError(null);
@@ -329,8 +331,11 @@ export function LeaderboardDiscussion({
       const response = await fetch(`/api/discussion?${pageParams(cursor)}`, { cache: "no-store" });
       if (!response.ok) throw new Error("Could not load comments. Try again.");
       const page = await response.json();
-      setThreads(previous => [...previous, ...page.comments]);
-      setCursor(page.nextCursor);
+      setExtra((previous) => ({
+        base: comments,
+        threads: [...(previous && previous.base === comments ? previous.threads : []), ...page.comments],
+        cursor: page.nextCursor,
+      }));
     } catch (error) { setPageError((error as Error).message); }
     finally { setPending(false); }
   }

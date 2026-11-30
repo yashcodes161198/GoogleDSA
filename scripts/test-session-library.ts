@@ -128,6 +128,27 @@ async function main() {
   const otherUser = new SessionLibrary("user", [initial], transport({ load: async () => ({ userId: "other", problems: [initial] }) }));
   await otherUser.refresh();
   assert.equal(otherUser.getSnapshot().problems.length, 0);
+
+  // Focus refresh respects the staleness cooldown while manual refresh still forces a sync.
+  let clock = 100_000;
+  let staleLoads = 0;
+  const throttled = new SessionLibrary("user", null, transport({
+    load: async () => { staleLoads++; return { userId: "user", problems: [initial] }; },
+  }), () => clock);
+  await throttled.refreshIfStale(30_000);
+  assert.equal(staleLoads, 0, "unloaded store skips focus refresh");
+  await throttled.ensureLoaded();
+  assert.equal(staleLoads, 1);
+  clock += 10_000;
+  await throttled.refreshIfStale(30_000);
+  assert.equal(staleLoads, 1, "fresh snapshot skips focus refresh within cooldown");
+  clock += 20_000;
+  await throttled.refreshIfStale(30_000);
+  assert.equal(staleLoads, 2, "stale snapshot refreshes once cooldown elapses");
+  clock += 5_000;
+  await throttled.refresh();
+  assert.equal(staleLoads, 3, "explicit refresh bypasses staleness cooldown");
+
   console.log("Session library race, rollback, cooldown, timing and isolation tests passed");
 }
 void main().catch(error => { console.error(error); process.exitCode = 1; });

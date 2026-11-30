@@ -15,22 +15,50 @@ import {
   ProblemTimerProvider,
   useProblemTimer,
 } from "@/components/ProblemTimerContext";
-import { loadRevisionSession, replaceRevisionSession } from "@/app/revision-actions";
+import { loadRevisionSession, replaceRevisionSession, type RevisionSessionResult } from "@/app/revision-actions";
 import { materializeRevisionQueue } from "@/lib/revision/selectRevisionQueue";
 import { revisedSessionIds, type RevisionSession } from "@/lib/revision/session";
 import type { ProblemWithProgress } from "@/lib/types";
 
-export function ReviseCard({ dailyLimit }: { dailyLimit: number }) {
-  const { problems: library, pendingIds, refreshing, refreshVersion, store } = useSessionLibrary();
-  const [session, setSession] = useState<RevisionSession | null>(null);
-  const [error, setError] = useState<string | null>(null);
+export function ReviseCard({
+  dailyLimit,
+  initialSessionResult,
+}: {
+  dailyLimit: number;
+  initialSessionResult?: RevisionSessionResult;
+}) {
+  const { problems: library, pendingIds, refreshVersion, store } = useSessionLibrary();
+  const [session, setSession] = useState<RevisionSession | null>(
+    initialSessionResult?.ok ? initialSessionResult.session : null,
+  );
+  const [error, setError] = useState<string | null>(
+    initialSessionResult && !initialSessionResult.ok ? initialSessionResult.error : null,
+  );
   const [replacing, setReplacing] = useState(false);
   const [retryVersion, setRetryVersion] = useState(0);
   const request = useRef(0);
   const replacingRef = useRef(false);
+  const lastFetched = useRef<{ refreshVersion: number; retryVersion: number } | null>(
+    initialSessionResult !== undefined ? { refreshVersion, retryVersion } : null,
+  );
+  const skipNextRefreshReload = useRef(false);
 
   useEffect(() => {
     if (replacingRef.current) return;
+    if (
+      lastFetched.current &&
+      lastFetched.current.refreshVersion === refreshVersion &&
+      lastFetched.current.retryVersion === retryVersion
+    ) {
+      return;
+    }
+    const isRetry =
+      lastFetched.current !== null && retryVersion !== lastFetched.current.retryVersion;
+    lastFetched.current = { refreshVersion, retryVersion };
+    if (skipNextRefreshReload.current && !isRetry) {
+      skipNextRefreshReload.current = false;
+      return;
+    }
     let active = true;
     const currentRequest = ++request.current;
     void loadRevisionSession().then(result => {
@@ -63,6 +91,7 @@ export function ReviseCard({ dailyLimit }: { dailyLimit: number }) {
       const result = await replaceRevisionSession(session.version);
       if (!result.ok) { setError(result.error); return; }
       setSession(result.session);
+      skipNextRefreshReload.current = true;
       void store.refresh();
     } catch {
       setError("Could not replace revised questions. Your saved list has been kept. Please try again.");
@@ -94,7 +123,7 @@ export function ReviseCard({ dailyLimit }: { dailyLimit: number }) {
         allDone={allDone}
         revisedIds={revisedIds}
         savingIds={savingIds}
-        refreshPending={refreshing || replacing}
+        replacing={replacing}
         resetQueue={resetQueue}
         toggleRevised={toggleRevised}
         toggleFavorite={toggleFavorite}
@@ -118,7 +147,7 @@ function ReviseCardContent({
   allDone,
   revisedIds,
   savingIds,
-  refreshPending,
+  replacing,
   resetQueue,
   toggleRevised,
   toggleFavorite,
@@ -128,7 +157,7 @@ function ReviseCardContent({
   allDone: boolean;
   revisedIds: Set<string>;
   savingIds: Set<string>;
-  refreshPending: boolean;
+  replacing: boolean;
   resetQueue: () => void;
   toggleRevised: (problemId: string) => void;
   toggleFavorite: (problemId: string) => void;
@@ -159,7 +188,7 @@ function ReviseCardContent({
               size="sm"
               variant="outline"
               aria-label="Replace revised questions"
-              disabled={refreshPending || savingIds.size > 0}
+              disabled={replacing || savingIds.size > 0}
               onClick={resetQueue}
             >
               <RotateCcw className="h-4 w-4" aria-hidden="true" /> Replace
@@ -188,7 +217,7 @@ function ReviseCardContent({
                 id={`revised-${problem.id}`}
                 checked={revised}
                 aria-label={`Mark ${problem.title} as revised`}
-                disabled={revised || savingIds.has(problem.id) || refreshPending}
+                disabled={revised || savingIds.has(problem.id) || replacing}
                 onChange={(checked) =>
                   void handleRevisedChange(problem.id, checked)
                 }

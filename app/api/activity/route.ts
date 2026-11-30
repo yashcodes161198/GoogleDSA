@@ -12,6 +12,7 @@ export async function GET(request: Request) {
   const period = params.get("period") ?? "month";
   const filter = params.get("filter") ?? "all";
   const day = params.get("day");
+  const summaryParam = params.get("summary");
   const now = new Date(params.get("now") ?? "");
   try {
     cursor = readCursor(params);
@@ -19,9 +20,10 @@ export async function GET(request: Request) {
         (period !== "month" && period !== "week") ||
         (filter !== "all" && !ACTIVITY_ACTIONS.some(action => action === filter)) ||
         (day !== null && (!/^\d{4}-\d\d-\d\d$/.test(day) || !Number.isFinite(Date.parse(day)))) ||
+        (summaryParam !== null && summaryParam !== "0" && summaryParam !== "1") ||
         !Number.isFinite(now.getTime())) throw new Error("Invalid filters");
   } catch { return Response.json({ error: "Invalid activity page" }, { status: 400, headers }); }
   const result = await getScoreActivity(now, { userId, period: period as "month" | "week", cursor,
-    filter: filter as ActivityFilter, day, includeSummary: false });
+    filter: filter as ActivityFilter, day, includeSummary: summaryParam === "1" });
   return Response.json(result, { status: result.error ? 503 : 200, headers });
 }

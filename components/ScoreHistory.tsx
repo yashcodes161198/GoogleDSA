@@ -112,7 +112,6 @@ export function ScoreHistory({ events, summary, nextCursor, userId, now, error, 
         setConfirmDelete(null);
         setDeleteNotice(`Deleted ${event.points} points for ${event.problem_title}. Problem progress is unchanged.`);
         ledgerHeadingRef.current?.focus();
-        router.refresh();
       } catch {
         setDeleteError("Could not delete this point award. Please try again.");
       }

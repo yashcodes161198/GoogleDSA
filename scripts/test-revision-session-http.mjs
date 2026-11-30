@@ -8,6 +8,7 @@ process.env.USE_LOCAL_DB = "false";
 process.env.NEXT_PUBLIC_USE_LOCAL_DB = "false";
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://auth-test.supabase.co";
 process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "test-anon-key";
+process.env.SUPABASE_SERVICE_ROLE_KEY = "";
 process.env.GOOGLEDSA_VERIFY_BUILD = "true";
 process.env.NODE_ENV = "production";
 const db = await createRevisionDb();

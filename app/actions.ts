@@ -1,7 +1,7 @@
 "use server";
 
 import { randomUUID } from "crypto";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { isLocalMode } from "@/lib/config";
 import { getLocalUserId, getMemoryStore } from "@/lib/memory/store";
@@ -9,6 +9,7 @@ import {
   getProblemsWithProgress,
   getCurrentUser,
 } from "@/lib/data";
+import { invalidateProblemsCatalogCache, PROBLEMS_CATALOG_TAG } from "@/lib/problems-catalog-cache";
 import { createClient } from "@/lib/supabase/server";
 import { isAdminUser } from "@/lib/auth";
 import { selectInterviewProblems, selectChosenInterviewProblems } from "@/lib/interview/selectProblems";
@@ -89,9 +90,9 @@ export async function updateProblemStatus(problemId: string, status: ProblemStat
     now = (await mutateProgress(problemId, "status", status, requestId)).solvedAt;
   }
 
-  revalidatePath("/settings");
-  revalidatePath("/dashboard");
   if (refreshRoutes) {
+    revalidatePath("/settings");
+    revalidatePath("/dashboard");
     revalidatePath("/problems");
     revalidatePath("/revise");
     revalidatePath("/leaderboard");
@@ -192,9 +193,9 @@ export async function markProblemRevised(problemId: string, refreshRoutes = true
       const store = getMemoryStore();
       const revisionCount = store.runProgressRequest(user.id, requestId, [problemId, "revise"],
         () => store.markRevised(user.id, problemId));
-      revalidatePath("/settings");
-      revalidatePath("/dashboard");
       if (refreshRoutes) {
+        revalidatePath("/settings");
+        revalidatePath("/dashboard");
         revalidatePath("/problems");
         revalidatePath("/revise");
         revalidatePath("/leaderboard");
@@ -204,9 +205,9 @@ export async function markProblemRevised(problemId: string, refreshRoutes = true
 
     const { revisionCount } = await mutateProgress(problemId, "revise", {}, requestId);
 
-    revalidatePath("/settings");
-    revalidatePath("/dashboard");
     if (refreshRoutes) {
+      revalidatePath("/settings");
+      revalidatePath("/dashboard");
       revalidatePath("/problems");
       revalidatePath("/revise");
       revalidatePath("/leaderboard");
@@ -492,6 +493,8 @@ export async function addQuestionAction(
     }
   }
 
+  invalidateProblemsCatalogCache();
+  updateTag(PROBLEMS_CATALOG_TAG);
   revalidatePath("/dashboard");
   revalidatePath("/problems");
   redirect("/problems?added=1");

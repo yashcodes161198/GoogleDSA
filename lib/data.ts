@@ -14,7 +14,8 @@ import { getDisplayName } from "@/lib/display-name";
 import { isPracticeToday } from "@/lib/practice-day";
 import { activityBounds, activityAction, activityDayKey, summarizeActivity, type ActivitySummary, type ActivityFilter, type ActivityPeriod, type ScoreActivity } from "@/lib/activity";
 import { beforeCursor, cursorPage, type Cursor } from "@/lib/pagination";
-import { enrichProblemsFromCsv, enrichProblemFromCsv } from "@/lib/problems-enrich";
+import { enrichProblemFromCsv } from "@/lib/problems-enrich";
+import { getCachedProblemsCatalog } from "@/lib/problems-catalog-cache";
 import {
   selectRevisionQueue,
   type RevisionQueueOptions,
@@ -65,23 +66,17 @@ function revisionStats(problems: ProblemWithProgress[]) {
   return { solvedToday, revisionsDoneToday, revisionsDueToday };
 }
 
-// This query must stay outside unstable_cache: the server Supabase client
-// reads the auth session from cookies, and Next.js does not allow request APIs
-// such as cookies() inside an unstable_cache scope. React cache() still
-// deduplicates the catalog lookup for the current request without breaking
-// authentication in production.
+// Callers must authenticate the user before calling getProblemsCatalog.
+// When SUPABASE_SERVICE_ROLE_KEY is set, the catalog is cached via Next.js
+// unstable_cache (cookie-free) tagged with "problems-catalog"; otherwise an
+// in-process TTL cache deduplicates reads across requests. React cache()
+// further deduplicates within a single request.
 const getProblemsCatalog = cache(async (supabase: Awaited<ReturnType<typeof createClient>>) => {
   if (isLocalMode()) {
     return getMemoryStore().getProblemsCatalog();
   }
 
-  const problems = await readAllPages<Problem, string>(after => {
-    const query = supabase.from("problems")
-      .select("id,slug,title,difficulty,frequency,acceptance_rate,link,links,topics")
-      .order("id", { ascending: true }).limit(READ_PAGE_SIZE);
-    return after === null ? query : query.gt("id", after);
-  }, row => row.id);
-  return enrichProblemsFromCsv(problems).sort((a, b) => b.frequency - a.frequency || a.id.localeCompare(b.id));
+  return getCachedProblemsCatalog(supabase);
 });
 
 export async function getWeeklyLeaderboard(): Promise<{
@@ -153,8 +148,8 @@ export async function getLeaderboardComments(parentId: string | null = null, cur
     return { comments: page.items, nextCursor: page.nextCursor, error: null };
   }
 
+  const supabase = await createClient();
   try {
-    const supabase = await createClient();
     const { data, error } = await supabase.rpc("get_leaderboard_comments_page", {
       p_parent: parentId, p_before: cursor?.created_at ?? null, p_id: cursor?.id ?? null,
     });
@@ -202,8 +197,8 @@ export async function getScoreActivity(now = new Date(), options: {
     return { events: page.items, summary: options.includeSummary === false ? [] : summarizeActivity(all), nextCursor: page.nextCursor, error: null };
   }
 
+  const supabase = await createClient();
   try {
-    const supabase = await createClient();
     const { start, end } = activityBounds(now, options.period);
     const { data, error } = await supabase.rpc("get_score_activity_page", {
       p_user: userId, p_start: start.toISOString(), p_end: end.toISOString(),
@@ -254,11 +249,31 @@ export async function getProblemsForUser(userId: string, supabase: Awaited<Retur
   });
 }
 
+const PROGRESS_COLUMNS =
+  "user_id,problem_id,status,solved_at,ease_factor,interval_days,repetitions,next_review_at,last_reviewed_at,revision_count,last_revised_at,daily_revision_count,last_solve_seconds,best_solve_seconds,is_favorite";
+const INTERVIEW_PROGRESS_FILTER_LIMIT = 50;
+
 function getUserProgress(supabase: Awaited<ReturnType<typeof createClient>>, userId: string) {
   return readAllPages<UserProblem, string>(after => {
     const query = supabase.from("user_problems")
-      .select("user_id,problem_id,status,solved_at,ease_factor,interval_days,repetitions,next_review_at,last_reviewed_at,revision_count,last_revised_at,daily_revision_count,last_solve_seconds,best_solve_seconds,is_favorite")
+      .select(PROGRESS_COLUMNS, { count: "exact" })
       .eq("user_id", userId).order("problem_id", { ascending: true }).limit(READ_PAGE_SIZE);
+    return after === null ? query : query.gt("problem_id", after);
+  }, row => row.problem_id);
+}
+
+function getUserProgressForProblems(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+  problemIds: string[],
+) {
+  return readAllPages<UserProblem, string>(after => {
+    const query = supabase.from("user_problems")
+      .select(PROGRESS_COLUMNS, { count: "exact" })
+      .eq("user_id", userId)
+      .in("problem_id", problemIds)
+      .order("problem_id", { ascending: true })
+      .limit(READ_PAGE_SIZE);
     return after === null ? query : query.gt("problem_id", after);
   }, row => row.problem_id);
 }
@@ -393,6 +408,7 @@ export async function getInterviewSessionsWithSummary(): Promise<
   const supabase = await createClient();
   const sessions = await getInterviewSessions();
   if (sessions.length === 0) return [];
+  const sessionIds = sessions.map((session) => session.id);
 
   type Row = {
     session_id: string;
@@ -401,12 +417,23 @@ export async function getInterviewSessionsWithSummary(): Promise<
     problem_id: string;
     problem: { difficulty: Difficulty; title: string } | null;
   };
-  const sessionProblems = (await Promise.all(sessions.map(session => readAllPages<Row, number>(after => {
-    const query = supabase.from("interview_session_problems")
-      .select("session_id,position,completed,problem_id,problem:problems(difficulty,title)")
-      .eq("session_id", session.id).order("position").limit(READ_PAGE_SIZE);
-    return (after === null ? query : query.gt("position", after)).returns<Row[]>();
-  }, row => row.position)))).flat();
+  const sessionProblems = await readAllPages<Row, string>(after => {
+    let query = supabase.from("interview_session_problems")
+      .select("session_id,position,completed,problem_id,problem:problems(difficulty,title)", { count: "exact" })
+      .in("session_id", sessionIds)
+      .order("session_id", { ascending: true })
+      .order("position", { ascending: true })
+      .limit(READ_PAGE_SIZE);
+    if (after !== null) {
+      const sep = after.indexOf(":");
+      const afterSessionId = after.slice(0, sep);
+      const afterPosition = Number(after.slice(sep + 1));
+      query = query.or(
+        `session_id.gt.${afterSessionId},and(session_id.eq.${afterSessionId},position.gt.${afterPosition})`,
+      );
+    }
+    return query.returns<Row[]>();
+  }, row => `${row.session_id}:${String(row.position).padStart(10, "0")}`);
   const bySession = new Map<string, Row[]>();
   for (const row of (sessionProblems as unknown as Row[] | null) ?? []) {
     const list = bySession.get(row.session_id) ?? [];
@@ -457,12 +484,21 @@ export async function getInterviewSession(
   }
 
   const supabase = await createClient();
-  const { data: session } = await supabase
-    .from("interview_sessions")
-    .select("*")
-    .eq("id", sessionId)
-    .eq("user_id", user.id)
-    .single();
+  const [sessionResult, rows] = await Promise.all([
+    supabase
+      .from("interview_sessions")
+      .select("*")
+      .eq("id", sessionId)
+      .eq("user_id", user.id)
+      .single(),
+    readAllPages<InterviewSessionProblem, number>(after => {
+      const query = supabase.from("interview_session_problems")
+        .select("*, problem:problems(*)", { count: "exact" }).eq("session_id", sessionId)
+        .order("position").limit(READ_PAGE_SIZE);
+      return after === null ? query : query.gt("position", after);
+    }, row => row.position),
+  ]);
+  const session = sessionResult.data;
 
   if (!session) return null;
 
@@ -473,12 +509,6 @@ export async function getInterviewSession(
     session.status = "completed";
   }
 
-  const rows = await readAllPages<InterviewSessionProblem, number>(after => {
-    const query = supabase.from("interview_session_problems")
-      .select("*, problem:problems(*)").eq("session_id", sessionId)
-      .order("position").limit(READ_PAGE_SIZE);
-    return after === null ? query : query.gt("position", after);
-  }, row => row.position);
   const problemIds = rows.map((r) => r.problem_id);
 
   const globalStatusByProblem = new Map<string, ProblemStatus>();
@@ -486,7 +516,10 @@ export async function getInterviewSession(
   const bestSolveByProblem = new Map<string, number | null>();
   const favoriteByProblem = new Map<string, boolean>();
   if (problemIds.length > 0) {
-    const userProblems = await getUserProgress(supabase, user.id);
+    const userProblems =
+      problemIds.length <= INTERVIEW_PROGRESS_FILTER_LIMIT
+        ? await getUserProgressForProblems(supabase, user.id, problemIds)
+        : await getUserProgress(supabase, user.id);
 
     for (const up of userProblems ?? []) {
       globalStatusByProblem.set(up.problem_id, up.status as ProblemStatus);

@@ -14,9 +14,9 @@ export function getProblemLinksBySlug(): Map<string, ProblemLink[]> {
 }
 
 export function enrichProblemFromCsv(problem: Problem): Problem {
+  if (problem.links?.length) return problem;
   const fromCsv = getProblemLinksBySlug().get(problem.slug);
   if (!fromCsv?.length) return problem;
-  if (problem.links?.length) return problem;
   return {
     ...problem,
     links: fromCsv,
